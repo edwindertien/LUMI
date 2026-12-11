@@ -10,6 +10,8 @@ display:
   output: pygame         # pygame = SDL window / fullscreen (X11, Wayland or KMS/DRM on Pi OS Lite)
                          # fbdev  = write the 192x80 region straight into /dev/fb0 (lightest, no keyboard/mouse)
   fbdev_device: /dev/fb0
+  fallback_to_fbdev: true  # if SDL video (KMS/DRM, EGL) fails in show mode, use fbdev instead
+  fbdev_console_graphics: true  # fbdev: switch the console to graphics mode so text can't draw over the eyes
   origin: [0, 0]         # position of the 192x80 LED region in the HDMI frame
   fullscreen_size: auto  # auto = current mode, or e.g. [1024, 768]
   background: [0, 0, 0]  # rest of the HDMI frame in show mode (the sketch used grey 127)
@@ -158,6 +160,11 @@ input:
 
   camera:
     enabled: false            # placeholder, see lumieyes/inputs/camera.py
+
+  evdev:
+    enabled: auto             # auto = read keyboard/mouse/trackpad from /dev/input in fbdev mode
+    grab: false               # true = keys/mouse don't also reach the text console
+    mouse_range: 800          # mouse counts for one full left-right sweep of the gaze
 
   udp:
     enabled: false

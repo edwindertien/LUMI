@@ -1,12 +1,15 @@
 """Outputs: show (fullscreen, eyes 1:1 top-left), debug (window, LED preview + panel), fbdev."""
 from __future__ import annotations
 
+import fcntl
 import mmap
 import os
+import sys
 
 import pygame
 
 EYES_W, EYES_H = 192, 80
+KDSETMODE, KD_TEXT, KD_GRAPHICS = 0x4B3A, 0x00, 0x01
 
 
 def _font(size):
@@ -126,8 +129,8 @@ class DebugOutput:
 
 
 class FbdevOutput:
-    """Write the 192x80 eyes straight into the Linux framebuffer: no SDL video, no desktop,
-    lowest CPU use (Pi Zero v1). Keyboard/mouse sources are unavailable in this mode."""
+    """Write the 192x80 eyes straight into the Linux framebuffer: no SDL video, no EGL/GPU,
+    no desktop. Keyboard and mouse come from the evdev injector (inputs/evdev_input.py)."""
     name = "fbdev"
 
     def __init__(self, cfg):
@@ -137,24 +140,45 @@ class FbdevOutput:
         self.bpp = int(open(f"{sysdir}/bits_per_pixel").read().strip())
         self.stride = int(open(f"{sysdir}/stride").read().strip())
         vw, vh = (int(v) for v in open(f"{sysdir}/virtual_size").read().strip().split(","))
+        self.size = (vw, vh)
         self.origin = tuple(d.get("origin", [0, 0]))
         self.fd = os.open(dev, os.O_RDWR)
         self.mm = mmap.mmap(self.fd, self.stride * vh, mmap.MAP_SHARED,
                             mmap.PROT_WRITE | mmap.PROT_READ)
         if self.bpp == 16:
-            self.tmp = pygame.Surface((EYES_W, EYES_H), 0, 16, (0xF800, 0x07E0, 0x001F, 0))
+            masks = (0xF800, 0x07E0, 0x001F, 0)
         elif self.bpp == 32:
-            self.tmp = pygame.Surface((EYES_W, EYES_H), 0, 32, (0xFF0000, 0x00FF00, 0x0000FF, 0))
+            masks = (0xFF0000, 0x00FF00, 0x0000FF, 0)
         else:
             raise RuntimeError(f"unsupported framebuffer depth {self.bpp}")
-        bg = tuple(d.get("background", [0, 0, 0]))
-        if any(bg):
-            print("[fbdev] note: background colour is not painted in fbdev mode")
+        self.tmp = pygame.Surface((EYES_W, EYES_H), 0, self.bpp, masks)
         self.row_bytes = EYES_W * self.bpp // 8
+        self.tty_fd = None
+        if d.get("fbdev_console_graphics", True):
+            self._console_graphics()
+        self._clear(tuple(d.get("background", [0, 0, 0])), masks)
         print(f"[display] fbdev {dev} {vw}x{vh} {self.bpp}bpp stride {self.stride}")
 
+    def _console_graphics(self):
+        """Stop the text console (cursor, login prompt, kernel messages) drawing over the eyes.
+        Works when stdin is the VT, as in the systemd service (TTYPath=/dev/tty1)."""
+        try:
+            fd = sys.stdin.fileno()
+            fcntl.ioctl(fd, KDSETMODE, KD_GRAPHICS)
+            self.tty_fd = fd
+        except (OSError, ValueError, AttributeError):
+            print("[display] note: not on a console VT, the text console may draw over the eyes "
+                  "(fine over SSH for testing; the service runs on tty1)")
+
+    def _clear(self, rgb, masks):
+        row = pygame.Surface((self.size[0], 1), 0, self.bpp, masks)
+        row.fill(rgb)
+        line = bytes(row.get_buffer().raw)[: self.size[0] * self.bpp // 8]
+        line = line + bytes(self.stride - len(line))
+        self.mm[: self.stride * self.size[1]] = line * self.size[1]
+
     def mouse_region(self):
-        return None
+        return pygame.Rect(0, 0, *self.size)
 
     def present(self, eyes, info, now):
         self.tmp.blit(eyes, (0, 0))
@@ -167,6 +191,11 @@ class FbdevOutput:
             self.mm[o:o + self.row_bytes] = buf[row * pitch: row * pitch + self.row_bytes]
 
     def close(self):
+        if self.tty_fd is not None:
+            try:
+                fcntl.ioctl(self.tty_fd, KDSETMODE, KD_TEXT)
+            except OSError:
+                pass
         self.mm.close()
         os.close(self.fd)
 

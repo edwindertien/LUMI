@@ -22,13 +22,11 @@ class App:
         self.cfg = cfg
         self.mode = mode or cfg["display"].get("mode", "debug")
         self.output_kind = output or cfg["display"].get("output", "pygame")
-        headless = self.output_kind == "fbdev"
-        if headless:
-            os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+        if self.output_kind == "fbdev":
+            os.environ["SDL_VIDEODRIVER"] = "dummy"
         pygame.init()
-        if headless:
-            pygame.display.set_mode((1, 1))
-        self.out = make_output(cfg, self.mode, self.output_kind)
+        self.out = self._open_output()
+        self.injector = self._open_injector()
 
         self.assets = Assets(resolve(cfg["images"].get("folder", "data")))
         self.renderer = EyeRenderer(cfg, self.assets, cfg["images"]["files"],
@@ -36,6 +34,7 @@ class App:
         self.behaviour = EyeBehaviour(cfg)
         self.audio = Audio(cfg, resolve(cfg["sounds"].get("folder", "data")))
         self.actions = ActionEngine(cfg, self.audio)
+        headless = self.output_kind == "fbdev" and self.injector is None
         self.sources = build_sources(cfg, profile, lambda: self.out.mouse_region(), headless)
         self.order = [n for n in cfg["input"]["priority"] if n in self.sources]
         self.forced = None              # Tab in debug mode cycles a forced gaze source
@@ -47,6 +46,41 @@ class App:
         self._last = time.monotonic()
         self._sim_ms = 0.0
         print(f"[app] sources (priority): {', '.join(self.order)}")
+
+    # -- output ---------------------------------------------------------------------------
+    def _open_output(self):
+        if self.output_kind == "fbdev":
+            pygame.display.set_mode((1, 1))          # dummy surface for image conversion
+            return make_output(self.cfg, self.mode, "fbdev")
+        try:
+            return make_output(self.cfg, self.mode, "pygame")
+        except pygame.error as ex:
+            if not self.cfg["display"].get("fallback_to_fbdev", True):
+                raise
+            print(f"[display] SDL video failed ({ex}) -> falling back to fbdev output")
+            pygame.display.quit()
+            os.environ["SDL_VIDEODRIVER"] = "dummy"
+            pygame.display.init()
+            pygame.display.set_mode((1, 1))
+            self.output_kind = "fbdev"
+            return make_output(self.cfg, self.mode, "fbdev")
+
+    def _open_injector(self):
+        """Keyboard/mouse straight from /dev/input when SDL has no window (fbdev output)."""
+        ecfg = self.cfg["input"].get("evdev") or {}
+        enabled = ecfg.get("enabled", "auto")
+        if enabled is False or (enabled == "auto" and self.output_kind != "fbdev"):
+            return None
+        from .inputs import evdev_input
+        if not evdev_input.available():
+            print("[evdev] python3-evdev not installed -> no keyboard/mouse in fbdev mode "
+                  "(sudo apt install python3-evdev)")
+            return None
+        try:
+            return evdev_input.EvdevInjector(ecfg, lambda: self.out.mouse_region())
+        except Exception as ex:
+            print(f"[evdev] disabled: {ex}")
+            return None
 
     # -- events ------------------------------------------------------------------------
     def _handle_event(self, ev):
@@ -130,6 +164,8 @@ class App:
     # -- loop --------------------------------------------------------------------------
     def frame(self):
         """One loop iteration: events, inputs, fixed-step behaviour, render, present."""
+        if self.injector is not None:
+            self.injector.pump()
         for ev in pygame.event.get():
             self._handle_event(ev)
         now = time.monotonic()
@@ -165,6 +201,8 @@ class App:
             self.close()
 
     def close(self):
+        if self.injector is not None:
+            self.injector.close()
         for s in self.sources.values():
             s.close()
         if hasattr(self.out, "close"):

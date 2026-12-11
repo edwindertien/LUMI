@@ -8,7 +8,7 @@ USER_NAME="${SUDO_USER:-$USER}"
 
 echo "== packages"
 sudo apt-get update
-sudo apt-get install -y python3-pygame python3-yaml
+sudo apt-get install -y python3-pygame python3-yaml python3-evdev
 
 echo "== permissions (display, input devices, audio)"
 sudo usermod -aG video,render,input,audio "$USER_NAME"
