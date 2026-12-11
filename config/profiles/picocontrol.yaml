@@ -1,0 +1,34 @@
+# Joystick profile: picoControl RC receiver as USB HID joystick.
+# Port of the GameControlPlus config "gamepad_eyes" used by eyecontrol.pde.
+#
+# Indices are pygame/SDL indices (0-based). On Linux a HID gamepad's buttons 1..10
+# show up as A,B,C,X,Y,Z,Left Thumb,Right Thumb,Left Thumb 2,Right Thumb 2 in JInput,
+# which are SDL buttons 0..9. Axes are SDL-ordered (X, Y, Z, Rx, Ry, Rz of the ones present).
+# Verify with:   python3 lumi_eyes.py probe
+# Or re-learn:   python3 lumi_eyes.py learn picocontrol
+name: picocontrol
+match: ""          # case-insensitive substring of the device name; "" = first joystick found
+
+axes:
+  XPOS:    {axis: 1, invert: false, multiplier: 1.0, deadzone: 0.15}   # GCP: y   -> pupil horizontal
+  YPOS:    {axis: 0, invert: false, multiplier: 1.0, deadzone: 0.15}   # GCP: x   -> pupil vertical
+  ZPOS:    {axis: 2, invert: false, multiplier: 1.0, deadzone: 0.15}   # GCP: z   -> brightness
+  ZROTATE: {axis: 5, invert: false, multiplier: 1.0, deadzone: 0.15}   # GCP: r   -> emotion (optional) - CHECK INDEX
+
+buttons:
+  EYELID: 0    # GCP: A
+  A: 1         # GCP: B
+  B: 2         # GCP: C
+  START: 3     # GCP: X
+  X: 4         # GCP: Y
+  Y: 5         # GCP: Z
+  RT: 6        # GCP: Left Thumb
+  RS: 7        # GCP: Right Thumb
+  BACK: 8      # GCP: Left Thumb 2
+  DILATE: 9    # GCP: Right Thumb 2
+  # An RC switch that shows up as an axis can be a button too, e.g.:
+  # DILATE: {axis: 4, above: 0.5}
+  # BACK:   {axis: 4, below: -0.5}
+
+hats:
+  POV: 0

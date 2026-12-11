@@ -1,0 +1,166 @@
+# LUMI eyes — default configuration
+#
+# Don't edit this file for a specific setup: put only the keys you want to
+# change in config/local.yaml (loaded automatically if present) or pass
+# --config somefile.yaml. Those files are deep-merged on top of this one.
+
+display:
+  mode: debug            # show  = fullscreen, eyes 1:1 in the top-left corner (for the LED box)
+                         # debug = window with enlarged LED preview + live input panel
+  output: pygame         # pygame = SDL window / fullscreen (X11, Wayland or KMS/DRM on Pi OS Lite)
+                         # fbdev  = write the 192x80 region straight into /dev/fb0 (lightest, no keyboard/mouse)
+  fbdev_device: /dev/fb0
+  origin: [0, 0]         # position of the 192x80 LED region in the HDMI frame
+  fullscreen_size: auto  # auto = current mode, or e.g. [1024, 768]
+  background: [0, 0, 0]  # rest of the HDMI frame in show mode (the sketch used grey 127)
+  fps: 60
+  status_panel: true     # show mode: draw a status panel outside the LED region (never inside it)
+  status_panel_pos: [0, 120]
+  debug_scale: 5         # debug window: pixels per LED
+  led_preview: true      # debug window: render as round LED dots (toggle with L)
+  hide_cursor: true
+
+eyes:
+  # Geometry from the sketch: two 96x80 eyes, eyeSize = 5*80/8 = 50
+  eye_width: 96
+  eye_height: 80
+  eye_size: 50
+  gaze_smoothing: 0.10        # per 60 Hz frame (sketch: 0.10 new + 0.90 previous)
+  blink_interval_ms: [4000, 15000]
+  blink_frames: [5, 20]
+  wander_interval_ms: [1000, 4000]   # the sketch's random eyeOffset ("alive" jitter)
+  wander_x: [-15, 15]
+  wander_y: [-2, 15]
+  pupil:
+    min: 0.32                 # x eye_size
+    max: 0.70
+    base: 0.58
+    dilation_speed: 0.10
+    contraction_speed: 0.05
+    update_ms: [100, 500]
+    focus_threshold_ms: 200
+    focus_probability: 0.4
+  rotation_interval_ms: 100   # "calculating" dots
+  decoration_interval_ms: 500 # robotic beam decorations
+  expressive_lids: true       # happy/sad/calculating/angry lid shapes + eye height + calc animation.
+                              # NOTE: in the Processing sketch these were never reached
+                              # (emotionalState assignments are commented out), so the running
+                              # show only had the colour tints. Set false for that exact look.
+  lid_antialias: 2            # lid edge supersampling: 1 = hard edges (fastest), 2-3 = smoother
+  images_follow_brightness: false   # sketch: POV images are drawn after the dimming overlay
+  default_brightness: 1.0     # 0..1, used when no source provides brightness
+  start_awake: true
+
+emotions:
+  # tint drawn over the iris (RGBA), as in the sketch
+  tints:
+    neutral:     [0, 255, 100, 0]
+    happy:       [0, 255, 0, 100]
+    sad:         [0, 0, 255, 100]
+    calculating: [255, 255, 0, 100]
+    angry:       [255, 0, 0, 155]
+    breakdown:   [0, 0, 0, 100]
+  # optional: let an analog control (logical axis ZROTATE) pick the emotion
+  # (the sketch computed emotionState = |ZROTATE*5| but never used it)
+  axis_enabled: false
+  axis_order: [neutral, happy, sad, calculating, angry, breakdown]
+
+sounds:
+  folder: data
+  volume: 1.0
+  fallback_duration_s: 2.0    # emotion duration when audio is unavailable
+  files:
+    "yes": yes.mp3       # quoted: bare yes/no are booleans in YAML
+    "no": no.mp3
+    angry: angry.mp3
+    calculate: calculate.mp3
+    alarm: alarm.mp3
+    breakdown: breakdown.mp3
+    startup: startup.mp3
+    shutdown: shutdown.mp3
+    moving: moving.mp3
+
+# Images shown on both eyes while the POV hat is held.
+# Order = hat position 1..8: NW, N, NE, E, SE, S, SW, W (GameControlPlus numbering)
+images:
+  folder: data
+  files:
+    - lumi-battery.jpg
+    - lumi-classified.jpg
+    - lumi-map.jpg
+    - lumi-noconnection.jpg
+    - lumi-ok.jpg
+    - lumi-wait.jpg
+    - lumi-warning.jpg
+    - lumi-weather.jpg
+
+# Actions on logical buttons (same names as the GameControlPlus config).
+# all: buttons that must be held, none: buttons that must NOT be held.
+# retrigger: hold = replay while held once the sound ended (sketch behaviour), edge = once per press
+actions:
+  - {all: [B, RT],  sound: alarm}
+  - {all: [Y, RT],  sound: breakdown, emotion: breakdown}
+  - {all: [A, RT],  sound: startup}
+  - {all: [X, RT],  sound: shutdown}
+  - {all: [A], none: [RT], sound: "yes",       emotion: happy}
+  - {all: [X], none: [RT], sound: "no",        emotion: sad}
+  - {all: [Y], none: [RT], sound: calculate, emotion: calculating}
+  - {all: [B], none: [RT], sound: angry,     emotion: angry}
+  - {all: [RS], sound: moving}
+  - {all: [START], set_mode: awake}
+  - {all: [BACK],  set_mode: asleep}
+
+input:
+  # Gaze comes from the first *active* source in this list; buttons from all sources combined.
+  priority: [joystick, udp, mouse, keyboard, camera, auto]
+
+  joystick:
+    enabled: true
+    profile: picocontrol      # config/profiles/<name>.yaml
+    idle_timeout_s: 0         # >0: hand gaze to the next source when the sticks haven't moved
+                              # for this long (brightness/buttons stay with the joystick)
+
+  keyboard:
+    enabled: true
+    idle_timeout_s: 5
+    gaze_speed: 2.5           # full range per ~0.8 s
+    return_to_center: false
+    brightness_step: 0.1
+    bindings:                 # logical button -> pygame key names
+      EYELID: [space]
+      DILATE: [p]
+      A: [a]
+      B: [b]
+      X: [x]
+      Y: [y]
+      RT: [left shift, right shift]
+      RS: [m]
+      START: [return]
+      BACK: [backspace]
+    gaze_keys: {left: [left], right: [right], up: [up], down: [down], center: [c]}
+    image_keys: ["1", "2", "3", "4", "5", "6", "7", "8"]
+    brightness_keys: {up: ["=", "+", "page up"], down: ["-", "page down"]}
+
+  mouse:
+    enabled: true
+    idle_timeout_s: 3
+    buttons: {left: EYELID, right: DILATE}
+    wheel_brightness_step: 0.05
+
+  auto:
+    enabled: true
+    smoothing: 0.22           # snappier than the joystick: saccade-like jumps
+    fixation_s: [0.4, 3.0]
+    center_sigma: 0.30        # most fixations near the middle
+    glance_probability: 0.12  # occasional big look-around
+    glance_blink_probability: 0.35
+    micro_saccade_amplitude: 0.04
+
+  camera:
+    enabled: false            # placeholder, see lumieyes/inputs/camera.py
+
+  udp:
+    enabled: false
+    port: 9001
+    gaze_timeout_s: 1.0
+    button_hold_s: 0.3
