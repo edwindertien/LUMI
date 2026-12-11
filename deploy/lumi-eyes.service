@@ -12,6 +12,7 @@ WorkingDirectory=/home/pi/lumi-eyes
 # Pi OS Lite, no desktop: SDL draws directly via KMS/DRM
 Environment=SDL_VIDEODRIVER=kmsdrm
 Environment=PYGAME_HIDE_SUPPORT_PROMPT=1
+Environment=PYTHONUNBUFFERED=1
 ExecStart=/usr/bin/python3 /home/pi/lumi-eyes/lumi_eyes.py --mode show
 # lightest alternative for a Pi Zero v1 (no keyboard/mouse input):
 # ExecStart=/usr/bin/python3 /home/pi/lumi-eyes/lumi_eyes.py --output fbdev
@@ -19,6 +20,9 @@ Restart=always
 RestartSec=2
 StandardInput=tty
 TTYPath=/dev/tty1
+# log to the journal, not to tty1 (where it would be invisible or draw over the eyes)
+StandardOutput=journal
+StandardError=journal
 
 [Install]
 WantedBy=multi-user.target
